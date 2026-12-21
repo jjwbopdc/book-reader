@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div class="edge"></div>
 
 <main id="library">
   <header>
@@ -75,11 +76,13 @@
 </dialog>
 
 <dialog id="pages" aria-label="Original PDF pages">
+  <div class="edge"></div>
   <div id="page-list"></div>
   <div class="bar"><span id="pages-label"></span><button class="done">Done</button></div>
 </dialog>
 
 <dialog id="viewer" aria-label="Page view">
+  <div class="edge"></div>
   <div id="pan"><canvas id="sheet"></canvas></div>
   <div class="bar"><button class="icon" id="prev-page" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
     <span id="viewer-label"></span>

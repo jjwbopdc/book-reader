@@ -23,6 +23,14 @@ h1, h2, p, ul, ol { margin: 0; padding: 0; }
 .icon svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .aa { font: 600 20px/1 ui-serif, Georgia, serif; }
 
+/* iOS blurs the top of a Home Screen app unless a solid, fixed, full-width element more than 10px tall
+   is pinned there. It then paints the status bar in that element's colour. Keep this opaque, on top and
+   without backdrop-filter. Details: https://github.com/rexdotsh/ios-pwa-top-blur */
+.edge { position: fixed; top: 0; left: 0; right: 0; height: 12px; z-index: 3; background-color: var(--desk); pointer-events: none; }
+body.reading .edge { background-color: var(--page); }
+body.reading:has(#reader.chrome) > .edge { background-color: var(--raise); }
+body dialog .edge { background-color: #2a2826 !important; }
+
 /* ---- library ---- */
 #library { max-width: 1240px; margin: auto; padding: calc(var(--top) + 12px) calc(var(--right) + 20px) calc(var(--low) + 40px) calc(var(--left) + 20px); }
 #library header { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }

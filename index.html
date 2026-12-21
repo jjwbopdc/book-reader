@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Book Reader</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:search" content="A book reader for PDFs. Add PDF files to a shelf and read them as reflowed, paged books with adjustable text size, font, spacing and light or dark pages. Similar to an e-book reader app.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Book Reader">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f7f6f3">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<main id="library">
+  <header>
+    <h1>Library</h1>
+    <button class="icon" id="lib-settings" aria-label="Appearance"><b class="aa">Aa</b></button>
+    <label class="add" id="add">Add PDFs<input type="file" id="files" accept="application/pdf,.pdf" multiple></label>
+  </header>
+  <p id="notice" role="status" hidden></p>
+  <ul id="shelf"></ul>
+  <div id="empty" hidden>
+    <h2>No books yet</h2>
+    <p>Tap Add PDFs and choose Browse to pick files from iCloud Drive. A copy is kept on this device, so your books open offline.</p>
+  </div>
+</main>
+
+<section id="reader" hidden aria-label="Book">
+  <div class="bar" id="top">
+    <button class="icon" id="back" aria-label="Back to library"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+    <h2 id="book-title"></h2>
+    <button class="icon" id="contents" aria-label="Contents"><svg viewBox="0 0 24 24"><path d="M4 6h1M9 6h11M4 12h1M9 12h11M4 18h1M9 18h11"/></svg></button>
+    <button class="icon" id="original" aria-label="Show original PDF page"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/></svg></button>
+    <button class="icon" id="settings" aria-label="Text size and appearance"><b class="aa">Aa</b></button>
+  </div>
+  <div id="stage"><div id="spine"></div><article id="flow" lang="en"></article></div>
+  <div id="foot"><span id="where"></span><span id="count"></span></div>
+  <div class="bar" id="bottom">
+    <input type="range" id="seek" min="0" max="1000" aria-label="Position in book">
+    <span id="percent"></span>
+  </div>
+  <p id="busy" role="status" hidden></p>
+</section>
+
+<dialog id="settings-sheet" class="sheet" aria-label="Appearance">
+  <div class="row size"><button data-size="-1" aria-label="Smaller text">A</button>
+    <input type="range" id="size" min="12" max="44" step="1" aria-label="Text size"><button data-size="1" aria-label="Larger text">A</button></div>
+  <fieldset data-set="theme"><legend>Page colour</legend></fieldset>
+  <fieldset data-set="font"><legend>Font</legend></fieldset>
+  <fieldset data-set="leading"><legend>Line spacing</legend></fieldset>
+  <fieldset data-set="margin"><legend>Margins</legend></fieldset>
+  <label class="row toggle">Justify text<input type="checkbox" id="justify" switch></label>
+  <button class="done">Done</button>
+</dialog>
+
+<dialog id="contents-sheet" class="sheet" aria-label="Contents"><h2>Contents</h2><ol id="toc"></ol><button class="done">Close</button></dialog>
+
+<dialog id="book-sheet" class="sheet" aria-label="Book options">
+  <form id="rename"><label for="new-title">Title</label><input id="new-title" autocomplete="off"><button>Save title</button></form>
+  <button id="remove" class="danger">Remove from library</button>
+  <button class="done">Close</button>
+</dialog>
+
+<dialog id="password-sheet" class="sheet" aria-label="Password needed">
+  <form id="unlock"><label for="password" id="password-label"></label><input id="password" type="password" autocomplete="off"><button>Open</button></form>
+  <button class="done">Skip this file</button>
+</dialog>
+
+<dialog id="viewer" aria-label="Page view">
+  <div id="pan"><canvas id="sheet"></canvas></div>
+  <div class="bar"><button class="icon" id="prev-page" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+    <span id="viewer-label"></span>
+    <button class="icon" id="next-page" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button>
+    <button class="done">Done</button></div>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

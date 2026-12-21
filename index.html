@@ -36,10 +36,11 @@
     <button class="icon" id="back" aria-label="Back to library"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
     <h2 id="book-title"></h2>
     <button class="icon" id="contents" aria-label="Contents"><svg viewBox="0 0 24 24"><path d="M4 6h1M9 6h11M4 12h1M9 12h11M4 18h1M9 18h11"/></svg></button>
-    <button class="icon" id="original" aria-label="Show original PDF page"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/></svg></button>
+    <button class="icon" id="original" aria-label="Show original PDF pages"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/></svg></button>
     <button class="icon" id="settings" aria-label="Text size and appearance"><b class="aa">Aa</b></button>
   </div>
-  <div id="stage"><div id="spine"></div><article id="flow" lang="en"></article></div>
+  <div id="stage"><div id="spine"></div><article id="flow" class="text" lang="en"></article></div>
+  <div id="scroll" tabindex="0"><article id="column" class="text" lang="en"></article></div>
   <div id="foot"><span id="where"></span><span id="count"></span></div>
   <div class="bar" id="bottom">
     <input type="range" id="seek" min="0" max="1000" aria-label="Position in book">
@@ -51,6 +52,7 @@
 <dialog id="settings-sheet" class="sheet" aria-label="Appearance">
   <div class="row size"><button data-size="-1" aria-label="Smaller text">A</button>
     <input type="range" id="size" min="12" max="44" step="1" aria-label="Text size"><button data-size="1" aria-label="Larger text">A</button></div>
+  <fieldset data-set="flow"><legend>Reading</legend></fieldset>
   <fieldset data-set="theme"><legend>Page colour</legend></fieldset>
   <fieldset data-set="font"><legend>Font</legend></fieldset>
   <fieldset data-set="leading"><legend>Line spacing</legend></fieldset>
@@ -70,6 +72,11 @@
 <dialog id="password-sheet" class="sheet" aria-label="Password needed">
   <form id="unlock"><label for="password" id="password-label"></label><input id="password" type="password" autocomplete="off"><button>Open</button></form>
   <button class="done">Skip this file</button>
+</dialog>
+
+<dialog id="pages" aria-label="Original PDF pages">
+  <div id="page-list"></div>
+  <div class="bar"><span id="pages-label"></span><button class="done">Done</button></div>
 </dialog>
 
 <dialog id="viewer" aria-label="Page view">

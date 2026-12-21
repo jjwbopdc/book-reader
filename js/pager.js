@@ -1,9 +1,7 @@
 // Lays blocks out as pages using CSS columns, one section of the book at a time.
 // A position in the book is { i, o }: block index and character offset, so it survives
 // any change of text size, font or screen shape.
-import { F_BOLD, F_ITALIC, F_MONO, F_SUP, F_SUB } from './extract.js';
-
-const len = b => b.r ? b.r.reduce((a, r) => a + r[0].length, 0) : 400;
+import { element, sizeFigure, charRect, len } from './blocks.js';
 
 // Break the book into sections, at headings where possible, so only a little is laid out at once.
 export function sections(blocks) {
@@ -43,15 +41,8 @@ export class Pager {
       `column-width:${this.colW}px;column-gap:${2 * m}px;font-size:${o.size}px;line-height:${line}px;font-family:${o.font}`;
     this.stage.parentElement.style.setProperty('--m', m + 'px');
     this.stage.classList.toggle('spread', cols === 2);
-    this.flow.querySelectorAll('figure').forEach(f => this.shape(f));
+    this.flow.querySelectorAll('figure').forEach(f => sizeFigure(f, this.blocks, this.colW, this.height - 8));
     this.measure();
-  }
-
-  shape(f) {
-    const g = this.blocks[+f.dataset.i].fig, r = g.w / g.h, max = this.height - 8;
-    const wide = g.kind === 'table' || g.kind === 'page' || g.w > 300;
-    const w = Math.min(this.colW, wide ? this.colW : g.w * 1.35, max * r);
-    f.style.width = w + 'px'; f.style.height = w / r + 'px';
   }
 
   // Safari ignores "keep with next", so push a heading that ends a column over to the next one.
@@ -77,58 +68,14 @@ export class Pager {
   load(s) {
     this.s = s;
     const { from, to } = this.secs[s];
-    this.flow.replaceChildren(...this.blocks.slice(from, to).map((b, k) => this.element(b, from + k)));
-    this.flow.querySelectorAll('figure').forEach(f => this.shape(f));
+    this.flow.replaceChildren(...this.blocks.slice(from, to).map((b, k) => element(b, from + k)));
+    this.flow.querySelectorAll('figure').forEach(f => sizeFigure(f, this.blocks, this.colW, this.height - 8));
     this.measure();
-  }
-
-  element(b, i) {
-    const el = document.createElement({ h: 'h' + (b.l + 1), pre: 'pre', fig: 'figure' }[b.k] || (b.k === 'p' ? 'p' : 'div'));
-    el.dataset.i = i;
-    if (b.k === 'li') el.className = 'li' + (b.l ? ' l' + b.l : '');
-    if (b.k === 'note') el.className = 'note';
-    if (b.c) el.classList.add('c');
-    if (b.k === 'fig') {
-      if (b.fig.kind === 'table' || b.fig.kind === 'drawing') el.classList.add('line');
-      el.setAttribute('role', 'button'); el.tabIndex = 0;
-      el.setAttribute('aria-label', `${b.fig.kind === 'table' ? 'Table' : 'Picture'} from page ${b.pg}. Tap to enlarge.`);
-      return el;
-    }
-    let runs = b.r;
-    const mark = b.k === 'li' && runs[0][0].match(/^\S{1,5}\s+/);
-    if (mark) { // the bullet or number gets its own box so the text beside it lines up
-      const m = document.createElement('span'); m.className = 'mark'; m.textContent = mark[0]; el.append(m);
-      runs = [[runs[0][0].slice(mark[0].length), runs[0][1]], ...runs.slice(1)].filter(r => r[0]);
-    }
-    for (const [text, f] of runs) {
-      let n = document.createTextNode(text);
-      const wrap = tag => { const e = document.createElement(tag); e.append(n); n = e; };
-      if (b.k !== 'pre' && f & F_MONO) wrap('code');
-      if (f & F_ITALIC) wrap('i');
-      if (f & F_BOLD) wrap('b');
-      if (f & F_SUP) wrap('sup'); else if (f & F_SUB) wrap('sub');
-      el.append(n);
-    }
-    return el;
   }
 
   // ---- geometry: x positions are measured from the left edge of page 0 ----
   origin() { return this.flow.getBoundingClientRect().left; }
-  charX(el, o) {
-    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const r = document.createRange();
-    let n, skip = o;
-    while ((n = walk.nextNode())) {
-      // A collapsed space has no box, so carry on to the next character that does.
-      for (; skip < n.length; skip++) {
-        r.setStart(n, skip); r.setEnd(n, skip + 1);
-        const b = [...r.getClientRects()].filter(b => b.width).at(-1);
-        if (b) return b.left - this.origin();
-      }
-      skip -= n.length;
-    }
-    return el.getBoundingClientRect().left - this.origin();
-  }
+  charX(el, o) { return charRect(el, o).left - this.origin(); }
   lefts(el) {
     if (el.tagName === 'FIGURE') return [el.getBoundingClientRect().left - this.origin()];
     return [this.charX(el, 0), this.charX(el, Math.max(0, el.textContent.trimEnd().length - 1))];
@@ -166,6 +113,8 @@ export class Pager {
     this.flow.style.transform = `translate3d(${-page * this.W + dx}px,0,0)`;
   }
 
+  clear() { this.s = -1; this.flow.replaceChildren(); }
+
   goTo(pos) {
     const s = this.sectionOf(pos.i);
     if (s !== this.s) this.load(s);
@@ -183,7 +132,5 @@ export class Pager {
     return { i: sec.to - 1, o: 0 };
   }
 
-  visibleFigures(page = this.page) {
-    return [...this.flow.querySelectorAll('figure')].filter(f => Math.abs(this.pageAt(this.lefts(f)[0]) - page) <= 1);
-  }
+  near(f) { return Math.abs(this.pageAt(this.lefts(f)[0]) - this.page) <= 1; }
 }

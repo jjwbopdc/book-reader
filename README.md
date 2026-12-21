@@ -18,6 +18,7 @@ Then, on each device:
 ## Using it
 
 - Tap the right or left side, or swipe, to turn pages. Arrow keys work on an iPad keyboard.
+- Prefer scrolling? In Aa, set Reading to Scroll. Tap anywhere for the controls.
 - Tap the middle for the controls: contents, original PDF page, and Aa for text size, font, spacing, margins and light or dark.
 - Tap a picture or table to enlarge it. Pinch or double tap to zoom.
 
@@ -35,6 +36,8 @@ Then, on each device:
 | --- | --- |
 | `js/extract.js` | PDF page to paragraphs, headings, lists and pictures. No browser dependency. |
 | `js/pager.js` | Lays blocks out as pages and tracks the reading position |
+| `js/scroller.js` | The same book as one scrolling column |
+| `js/blocks.js` | Builds the text and picture elements both views use |
 | `js/pdf.js` | Opens files and draws page regions, using pdf.js |
 | `js/store.js` | The library, in IndexedDB |
 | `js/app.js` | Screens, gestures and settings |

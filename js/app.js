@@ -2,10 +2,12 @@ import * as store from './store.js';
 import { openPdf, extract, describe, drawRegion, pageSize } from './pdf.js';
 import { EXTRACT_VERSION } from './extract.js';
 import { Pager } from './pager.js';
+import { Scroller } from './scroller.js';
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement, reader = $('reader'), stage = $('stage'), flow = $('flow');
-const pager = new Pager(stage, flow);
+const pager = new Pager(stage, flow), scroller = new Scroller($('scroll'), $('column'));
+const scrolling = () => prefs.flow === 'scroll', view = () => scrolling() ? scroller : pager;
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)');
 
 // ------------------------------------------------------------ appearance
@@ -17,12 +19,13 @@ const FONTS = {
   system: ['San Francisco', 'system-ui, -apple-system, sans-serif'],
 };
 const CHOICES = {
+  flow: { pages: 'Turn pages', scroll: 'Scroll' },
   theme: { auto: 'Match device', light: 'Light', dark: 'Dark' },
   font: Object.fromEntries(Object.entries(FONTS).map(([k, v]) => [k, v[0]])),
   leading: { 1.35: 'Tight', 1.5: 'Normal', 1.7: 'Open' },
   margin: { .05: 'Narrow', .08: 'Normal', .13: 'Wide' },
 };
-const prefs = { theme: 'auto', font: 'iowan', leading: '1.5', margin: '0.08', size: 19, justify: Math.min(screen.width, screen.height) >= 700 /* gaps get ugly on a phone */ };
+const prefs = { flow: 'pages', theme: 'auto', font: 'iowan', leading: '1.5', margin: '0.08', size: 19, justify: Math.min(screen.width, screen.height) >= 700 /* gaps get ugly on a phone */ };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('prefs'))); } catch { /* first run */ }
 
 for (const set of document.querySelectorAll('[data-set]')) {
@@ -45,13 +48,16 @@ document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => {
 function setPref(key, value) {
   prefs[key] = value;
   try { localStorage.setItem('prefs', JSON.stringify(prefs)); } catch { /* not saved */ }
-  paint(); if (book) relayout();
+  paint(); if (!book) return;
+  if (key === 'flow') { turn++; stopWatching(); (scrolling() ? pager : scroller).clear(); }
+  relayout(); if (key === 'flow') save();
 }
 
 function paint() {
   const dark = prefs.theme === 'dark' || prefs.theme === 'auto' && night.matches;
   root.classList.toggle('dark', dark);
-  flow.classList.toggle('just', prefs.justify);
+  flow.classList.toggle('just', prefs.justify); $('column').classList.toggle('just', prefs.justify);
+  reader.classList.toggle('scrolling', scrolling());
   const ipad = navigator.standalone && Math.min(screen.width, screen.height) >= 700;
   root.classList.toggle('windowed', !!ipad && (innerWidth < Math.min(screen.width, screen.height) - 4 || innerHeight < Math.min(screen.width, screen.height) - 60));
   const c = getComputedStyle(root);
@@ -186,7 +192,7 @@ const busy = text => { $('busy').textContent = text; $('busy').hidden = !text; }
 async function openBook(id) {
   book = await store.getBook(id); if (!book) return;
   document.body.classList.add('reading'); $('library').hidden = true; reader.hidden = false; reader.classList.remove('chrome');
-  $('book-title').textContent = book.title; flow.replaceChildren(); $('where').textContent = $('count').textContent = '';
+  $('book-title').textContent = book.title; pager.clear(); scroller.clear(); $('where').textContent = $('count').textContent = '';
   paint(); busy('Opening');
   try {
     content = await store.getContent(id); pos = book.pos || { i: 0, o: 0 };
@@ -197,55 +203,61 @@ async function openBook(id) {
       pos = { i: Math.max(0, content.blocks.findIndex(b => b.pg >= page)), o: 0 };
     }
     if (pos.i >= content.blocks.length) pos = { i: 0, o: 0 };
-    pager.setBook(content); drawContents();
-    pager.load(pager.sectionOf(pos.i)); relayout(); busy('');
+    pager.setBook(content); scroller.setBook(content); drawContents();
+    relayout(); busy('');
     save(true);
   } catch (e) { console.error(e); closeBook(); say(`Could not open that book: ${explain(e)}`); }
 }
 
 function closeBook() {
   if (!book) return;
-  save(); clearTimeout(saveTimer); const last = flush(); closePdf(); book = content = null;
-  document.body.classList.remove('reading'); reader.hidden = true; $('library').hidden = false; flow.replaceChildren();
+  settle(); save(); const last = flush(); closePdf(); book = content = null;
+  document.body.classList.remove('reading'); reader.hidden = true; $('library').hidden = false; pager.clear(); scroller.clear();
   paint(); last.finally(drawShelf);
 }
 $('back').onclick = closeBook;
 
-let saveTimer, unsaved = null;
+let saveTimer = 0, unsaved = null;
 function save(now) {
   if (!book) return;
-  unsaved = { id: book.id, pos, progress: pager.progress(), opened: Date.now() };
-  clearTimeout(saveTimer); if (now) flush(); else saveTimer = setTimeout(flush, 600);
+  unsaved = { id: book.id, pos, progress: view().progress(), opened: Date.now() };
+  if (now) flush(); else saveTimer ||= setTimeout(flush, 600); // not restarted, so long scrolls still save as they go
 }
 async function flush() {
+  clearTimeout(saveTimer); saveTimer = 0;
   if (!unsaved) return; const { id, ...change } = unsaved; unsaved = null;
   try { await store.updateBook(id, change); } catch (e) { console.warn('place not saved', e); }
 }
 addEventListener('pagehide', flush);
-document.addEventListener('visibilitychange', () => document.hidden && flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (book && scrolling()) { settle(); save(); } flush(); } });
 
 const inset = name => parseFloat(getComputedStyle($(name === 'top' ? 'top' : 'bottom'))[name === 'top' ? 'paddingTop' : 'paddingBottom']) || 0;
 function relayout() {
-  if (!book || pager.s < 0) return;
+  if (!book || !content || !pos) return;
+  if (scrolling()) {
+    scroller.layout({ size: prefs.size, leading: +prefs.leading, margin: +prefs.margin, font: FONTS[prefs.font]?.[1] || FONTS.iowan[1] });
+    scroller.goTo(pos); after(); return;
+  }
   const tall = stage.clientHeight > 600;
   pager.layout({ size: prefs.size, leading: +prefs.leading, margin: +prefs.margin, font: FONTS[prefs.font]?.[1] || FONTS.iowan[1],
     top: inset('top') + (tall ? 34 : 16), bottom: (inset('bottom') - 6) * .6 + (tall ? 48 : 32) });
   pager.goTo(pos); after();
 }
 let sizeTimer;
-new ResizeObserver(() => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { paint(); relayout(); }, 60); }).observe(stage);
+new ResizeObserver(() => { clearTimeout(sizeTimer); sizeTimer = setTimeout(() => { stopWatching(); paint(); relayout(); }, 60); }).observe(reader);
 document.fonts?.addEventListener?.('loadingdone', () => relayout());
 
 const chapterAt = i => { let hit = -1; content.toc.forEach((t, k) => { if (t.i <= i && (hit < 0 || t.i >= content.toc[hit].i)) hit = k; }); return hit; };
 function after() {
-  const left = pager.count - pager.page - 1, f = pager.progress(), ch = content.toc[chapterAt(pos.i)];
+  const left = pager.count - pager.page - 1, f = view().progress(), ch = content.toc[chapterAt(pos.i)];
   $('where').textContent = ch?.title || book.title;
-  $('count').textContent = left ? `${left} ${left === 1 ? 'page' : 'pages'} left in section` : 'Last page of section';
-  $('percent').textContent = Math.round(f * 100) + '%'; $('seek').value = Math.round((pager.page || pager.s ? f : 0) * 1000);
+  $('count').textContent = scrolling() ? Math.round(f * 100) + '%' : left ? `${left} ${left === 1 ? 'page' : 'pages'} left in section` : 'Last page of section';
+  $('percent').textContent = Math.round(f * 100) + '%'; $('seek').value = Math.round((scrolling() || pager.page || pager.s ? f : 0) * 1000);
   drawFigures();
 }
 
 function go(dir) {
+  if (scrolling()) { scroller.step(dir); return; }
   const next = pager.page + dir, ms = calm.matches ? 0 : 260;
   if (next >= 0 && next < pager.count) pager.show(next, 0, ms);
   else {
@@ -258,18 +270,34 @@ function go(dir) {
   const t = ++turn;
   setTimeout(() => { if (t === turn && book) { pos = pager.posOf(pager.page); after(); save(); } }, ms ? 40 : 0);
 }
-function jump(p) { turn++; pos = p; pager.goTo(p); after(); save(); }
+function jump(p) { turn++; pos = p; view().goTo(p); after(); save(); }
+
+// ---- scrolling: the browser moves the text, this keeps the place and the footer up to date
+let watch = 0;
+const stopWatching = () => { clearTimeout(watch); watch = 0; };
+function settle() { // take the place from the screen, but only if the reader has moved it
+  stopWatching(); if (book && content && scrolling() && scroller.kids.length && scroller.moved()) { pos = scroller.pos(); scroller.set = scroller.box.scrollTop; return true; }
+}
+$('scroll').addEventListener('scroll', () => {
+  watch ||= setTimeout(() => { if (settle()) { after(); save(); } }, 140);
+}, { passive: true });
+$('scroll').addEventListener('click', e => {
+  if (String(getSelection())) return;
+  if (reader.classList.contains('chrome')) { reader.classList.remove('chrome'); return; }
+  const g = e.target.closest('figure') && content.blocks[+e.target.closest('figure').dataset.i].fig;
+  if (g && g.kind !== 'page') openViewer(g); else reader.classList.add('chrome');
+});
 
 // ---- pictures, drawn from the PDF only when they come near the screen
 let drawing = Promise.resolve();
 function drawFigures() {
-  const near = new Set(pager.visibleFigures());
-  flow.querySelectorAll('canvas').forEach(c => { if (!near.has(c.parentNode)) { c.width = 0; c.remove(); } }); // iOS caps canvas memory
+  const v = view(), near = new Set((scrolling() ? scroller.figures : [...flow.querySelectorAll('figure')]).filter(f => v.near(f)));
+  reader.querySelectorAll('figure canvas').forEach(c => { if (!near.has(c.parentNode)) { c.width = 0; c.remove(); } }); // iOS caps canvas memory
   for (const f of near) {
     if (f.firstChild) continue;
     const b = book, g = content.blocks[+f.dataset.i].fig;
     drawing = drawing.then(async () => {
-      if (book !== b || !f.isConnected || f.firstChild || Math.abs(pager.pageOf({ i: +f.dataset.i }) - pager.page) > 1) return;
+      if (book !== b || !f.isConnected || f.firstChild || !v.near(f)) return;
       const c = document.createElement('canvas');
       await drawRegion(await getPdf(), c, g, f.clientWidth * Math.min(devicePixelRatio, 3));
       if (f.isConnected && !f.firstChild) { f.append(c); f.classList.add('drawn'); }
@@ -320,7 +348,10 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') reader.classList.toggle('chrome');
 });
 $('seek').oninput = e => { $('percent').textContent = Math.round(e.target.value / 10) + '%'; };
-$('seek').onchange = e => jump(pager.atFraction(Math.min(.9999, e.target.value / 1000)));
+$('seek').onchange = e => {
+  const f = e.target.value / 1000;
+  if (scrolling()) { pos = scroller.toFraction(f); after(); save(); } else jump(pager.atFraction(Math.min(.9999, f)));
+};
 
 // ---- contents
 function drawContents() {
@@ -340,11 +371,44 @@ $('contents').onclick = () => {
 
 // ------------------------------------------------------------ zoomable page or picture
 
-const pan = $('pan'), sheet = $('sheet'), view = { x: 0, y: 0, z: 1, w: 0, h: 0, page: 0 }, touches = new Map();
+const pan = $('pan'), sheet = $('sheet'), zoomed = { x: 0, y: 0, z: 1, w: 0, h: 0, page: 0 }, touches = new Map();
 let viewing = 0;
+
+// Every original page in one scrolling list. Pages are drawn as they come near the screen.
+const list = $('page-list');
+let listing = 0, drawTimer = 0;
 $('original').onclick = async () => {
-  const i = content.blocks[pos.i].pg, b = book; if (b) showPage(i);
+  settle(); const n = ++listing, at = content.blocks[pos.i].pg;
+  list.replaceChildren(); $('pages-label').textContent = 'Opening'; $('pages').showModal();
+  try {
+    const doc = await getPdf(), W = list.clientWidth - 16, sizes = [];
+    for (let p = 1; p <= doc.numPages; p++) { sizes.push(await pageSize(doc, p)); if (n !== listing) return; }
+    const wide = Math.max(...sizes.map(s => s.w));
+    list.replaceChildren(...sizes.map(s => {
+      const b = document.createElement('button'), w = Math.min(W, 900) * Math.max(.5, s.w / wide);
+      b.region = s; b.style.width = w + 'px'; b.style.height = w * s.h / s.w + 'px'; b.setAttribute('aria-label', `Page ${s.p}. Tap to zoom.`);
+      return b;
+    }));
+    list.scrollTop = list.children[at - 1].offsetTop - 8; showPages();
+  } catch (e) { console.warn(e); $('pages-label').textContent = 'The pages could not be opened'; }
 };
+$('pages').addEventListener('close', () => { listing++; list.querySelectorAll('canvas').forEach(c => c.width = 0); list.replaceChildren(); });
+list.addEventListener('scroll', () => { drawTimer ||= setTimeout(showPages, 120); }, { passive: true });
+list.addEventListener('click', e => { const b = e.target.closest('button'); if (b) openViewer(b.region, b.region.p); });
+function showPages() {
+  drawTimer = 0; const n = listing, H = list.clientHeight, kids = list.children; if (!kids.length) return;
+  let a = 0, b = kids.length - 1; const y = list.scrollTop;
+  while (a < b) { const m = a + b >> 1; if (kids[m].offsetTop + kids[m].offsetHeight > y + H * .4) b = m; else a = m + 1; }
+  $('pages-label').textContent = `PDF page ${a + 1} of ${kids.length}`;
+  const near = [...kids].filter(k => k.offsetTop < y + 1.8 * H && k.offsetTop + k.offsetHeight > y - .8 * H);
+  list.querySelectorAll('canvas').forEach(c => { if (!near.includes(c.parentNode)) { c.width = 0; c.remove(); } });
+  for (const k of near) drawing = drawing.then(async () => {
+    if (n !== listing || k.firstChild || k.offsetTop > list.scrollTop + 2.2 * H || k.offsetTop + k.offsetHeight < list.scrollTop - 1.2 * H) return;
+    const c = document.createElement('canvas'); await drawRegion(await getPdf(), c, k.region, k.clientWidth * Math.min(devicePixelRatio, 3));
+    if (n === listing && !k.firstChild) k.append(c);
+  }).catch(e => console.warn('page', e));
+}
+
 async function showPage(p) { const doc = await getPdf(); openViewer(await pageSize(doc, p), p); }
 
 async function openViewer(region, page = 0) {
@@ -352,7 +416,7 @@ async function openViewer(region, page = 0) {
   try {
     const doc = await getPdf();
     if (!$('viewer').open) $('viewer').showModal();
-    view.page = page;
+    zoomed.page = page;
     $('prev-page').style.visibility = $('next-page').style.visibility = page ? '' : 'hidden';
     $('prev-page').disabled = page <= 1; $('next-page').disabled = page >= content.pages;
     $('viewer-label').textContent = `PDF page ${region.p} of ${content.pages}`;
@@ -361,18 +425,18 @@ async function openViewer(region, page = 0) {
     await drawRegion(doc, c, region, region.w * fit * Math.min(devicePixelRatio, 3) * 1.8);
     if (n !== viewing) return;
     sheet.width = c.width; sheet.height = c.height; sheet.getContext('2d').drawImage(c, 0, 0); c.width = 0;
-    Object.assign(view, { w: region.w * fit, h: region.h * fit, z: 1 });
-    sheet.style.width = view.w + 'px'; sheet.style.height = view.h + 'px'; place();
+    Object.assign(zoomed, { w: region.w * fit, h: region.h * fit, z: 1 });
+    sheet.style.width = zoomed.w + 'px'; sheet.style.height = zoomed.h + 'px'; place();
   } catch (e) { console.warn(e); $('viewer-label').textContent = 'This page could not be drawn'; }
 }
 function place() {
-  const W = pan.clientWidth, H = pan.clientHeight - 60, w = view.w * view.z, h = view.h * view.z;
-  view.x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, view.x));
-  view.y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, view.y));
-  sheet.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
+  const W = pan.clientWidth, H = pan.clientHeight - 60, w = zoomed.w * zoomed.z, h = zoomed.h * zoomed.z;
+  zoomed.x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, zoomed.x));
+  zoomed.y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, zoomed.y));
+  sheet.style.transform = `translate(${zoomed.x}px,${zoomed.y}px) scale(${zoomed.z})`;
 }
 function zoom(z, cx, cy) {
-  z = Math.max(1, Math.min(6, z)); view.x = cx - (cx - view.x) * z / view.z; view.y = cy - (cy - view.y) * z / view.z; view.z = z; place();
+  z = Math.max(1, Math.min(6, z)); zoomed.x = cx - (cx - zoomed.x) * z / zoomed.z; zoomed.y = cy - (cy - zoomed.y) * z / zoomed.z; zoomed.z = z; place();
 }
 const middle = () => { const [a, b] = [...touches.values()]; return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) } : { ...a, d: 0 }; };
 let lastTap = 0;
@@ -380,21 +444,28 @@ pan.addEventListener('pointerdown', e => { touches.set(e.pointerId, { x: e.clien
 pan.addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId); if (!t) return;
   const a = middle(); t.x = e.clientX; t.y = e.clientY; const b = middle();
-  view.x += b.x - a.x; view.y += b.y - a.y;
-  if (a.d && b.d) zoom(view.z * b.d / a.d, b.x, b.y); else place();
+  zoomed.x += b.x - a.x; zoomed.y += b.y - a.y;
+  if (a.d && b.d) zoom(zoomed.z * b.d / a.d, b.x, b.y); else place();
 });
 for (const type of ['pointerup', 'pointercancel']) pan.addEventListener(type, e => {
   const t = touches.get(e.pointerId); touches.delete(e.pointerId);
   if (!t || type !== 'pointerup' || touches.size || Math.hypot(t.x - t.x0, t.y - t.y0) > 9) return;
-  if (e.timeStamp - lastTap < 320) { zoom(view.z > 1.2 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; } else lastTap = e.timeStamp;
+  if (e.timeStamp - lastTap < 320) { zoom(zoomed.z > 1.2 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; } else lastTap = e.timeStamp;
 });
-pan.addEventListener('wheel', e => { e.preventDefault(); zoom(view.z * Math.exp(-e.deltaY / 300), e.clientX, e.clientY); }, { passive: false });
+pan.addEventListener('wheel', e => { e.preventDefault(); zoom(zoomed.z * Math.exp(-e.deltaY / 300), e.clientX, e.clientY); }, { passive: false });
 $('viewer').addEventListener('close', () => { viewing++; touches.clear(); sheet.width = 0; });
-$('prev-page').onclick = () => view.page > 1 && showPage(view.page - 1);
-$('next-page').onclick = () => view.page && view.page < content.pages && showPage(view.page + 1);
+$('prev-page').onclick = () => zoomed.page > 1 && showPage(zoomed.page - 1);
+$('next-page').onclick = () => zoomed.page && zoomed.page < content.pages && showPage(zoomed.page + 1);
 
 // ------------------------------------------------------------ start
 
 paint();
 drawShelf().catch(e => { console.error(e); $('empty').hidden = false; say('This browser is not allowing the app to store books. Private browsing causes this.'); });
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* works online only */ });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const had = navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => { /* offline */ }); });
+  }).catch(() => { /* works online only */ });
+  // A new version has arrived: switch to it straight away, unless a book is open or being added.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !book && !adding && !document.querySelector('dialog[open]')) location.reload(); });
+}

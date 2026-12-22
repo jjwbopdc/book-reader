@@ -1,8 +1,8 @@
 // Keeps a copy of the app on the device so it opens without a connection.
 // Change VERSION whenever any file changes: that is what makes devices pick up the update.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CORE = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/pager.js', 'js/scroller.js', 'js/blocks.js', 'js/pdf.js', 'js/extract.js', 'js/store.js',
-  'vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js', 'icons/icon-180.png', 'icons/icon-192.png',
+  'vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js', 'icons/letters-180.png', 'icons/letters-192.png',
   'vendor/pdfjs/standard_fonts/FoxitDingbats.pfb',
   'vendor/pdfjs/standard_fonts/FoxitFixed.pfb',
   'vendor/pdfjs/standard_fonts/FoxitFixedBold.pfb',
